@@ -9,6 +9,9 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.tree import DecisionTreeClassifier
 from lime.lime_tabular import LimeTabularExplainer
 import eli5
+import requests
+import io
+
 
 st.set_page_config(
     page_title="Explainable AI Dashboard",
@@ -19,14 +22,32 @@ st.set_page_config(
 
 @st.cache_data(show_spinner=False)
 def load_data():
-    data = shap.datasets.adult()
-    X, y = data
+    # Load adult dataset directly from UCI ML Repository (avoids SHAP's permission issues)
+    url = "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data"
+    column_names = [
+        'age', 'workclass', 'fnlwgt', 'education', 'education_num', 'marital_status',
+        'occupation', 'relationship', 'race', 'sex', 'capital_gain', 'capital_loss',
+        'hours_per_week', 'native_country', 'income'
+    ]
+
+    try:
+        X = pd.read_csv(url, names=column_names,
+                        na_values='?', skipinitialspace=True)
+    except Exception as e:
+        st.error(f"Failed to load dataset: {e}")
+        st.stop()
+
+    # Separate features and target
+    y = (X['income'].str.strip() == '>50K').astype(int)
+    X = X.drop('income', axis=1)
+
     X_encoded = X.copy()
     encoders = {}
     for col in X_encoded.columns:
         if X_encoded[col].dtype == 'object':
             encoder = LabelEncoder()
-            X_encoded[col] = encoder.fit_transform(X_encoded[col])
+            X_encoded[col] = encoder.fit_transform(
+                X_encoded[col].astype(str).fillna('unknown'))
             encoders[col] = encoder
 
     X_train, X_test, y_train, y_test = train_test_split(
@@ -168,7 +189,7 @@ def main():
     )
     selected_feature = st.sidebar.selectbox(
         "Choose feature for PDP/ICE",
-        options=['Education-Num', 'Capital Gain', 'Hours per week']
+        options=X_train.columns.tolist()
     )
 
     y_pred = model.predict(X_test)
